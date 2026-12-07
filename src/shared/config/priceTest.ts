@@ -29,6 +29,18 @@ export const isPriceArm = (value: unknown): value is PriceArm =>
   typeof value === 'string' && Object.prototype.hasOwnProperty.call(PRICE_ARMS, value);
 
 /**
+ * Launch-sale framing (owner, 2026-12-07): until this instant every arm shows
+ * its package's normal (Packages-screen) price struck through above the test
+ * price, labelled מחיר השקה. Israeli consumer protection requires a struck
+ * price to be one really charged and a sale to really end, so after this date
+ * the strike and label disappear on their own (prices stay at the arm's).
+ */
+export const LAUNCH_SALE_ENDS = new Date('2026-12-31T23:59:59+02:00');
+export const LAUNCH_SALE_ENDS_LABEL = '31.12';
+export const launchSaleActive = (now = new Date()): boolean =>
+  PRICE_TEST_ENABLED && now.getTime() <= LAUNCH_SALE_ENDS.getTime();
+
+/**
  * During the test a fixed-amount (₪) coupon or gift card takes off at most 30%
  * of the package price (owner, 2026-12-07): a ₪150 guest gift card would
  * otherwise make the ₪149 package free and distort the result. Percent
