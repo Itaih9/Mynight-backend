@@ -30,6 +30,8 @@ export interface IEvent extends Document {
   isPaid: boolean;
   packageName?: string;
   packageKey?: string;
+  // Album price test arm ('a' | 'b' | 'c'), stamped when first priced.
+  priceArm?: string;
   paymentId?: mongoose.Types.ObjectId;
   photoCount: number;
   lastPhotoUploadedAt?: Date;
@@ -112,6 +114,10 @@ const eventSchema = new Schema<IEvent>(
     packageKey: {
       type: String,
       trim: true,
+    },
+    priceArm: {
+      type: String,
+      enum: ['a', 'b', 'c'],
     },
     paymentId: {
       type: Schema.Types.ObjectId,

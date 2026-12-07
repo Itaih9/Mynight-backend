@@ -1,11 +1,22 @@
 import { Request, Response, NextFunction } from 'express';
 import { packagesService } from './packages.service';
+import { armPrice } from '@/shared/config/priceTest';
 
 class PackagesController {
-  async getPublic(_req: Request, res: Response, next: NextFunction) {
+  async getPublic(req: Request, res: Response, next: NextFunction) {
     try {
       const packages = await packagesService.getAll();
-      res.json({ success: true, data: packages });
+      // Album price test: show the visitor's arm price. The same arm is sent
+      // with the payment, and the server charges it (payment.service).
+      const arm = req.query.arm;
+      const priced = packages.map((p: any) => {
+        const testPrice = armPrice(arm, p.key);
+        if (testPrice === undefined) return p;
+        const out = { ...p, price: testPrice };
+        if (typeof out.compareAtPrice === 'number' && out.compareAtPrice <= testPrice) delete out.compareAtPrice;
+        return out;
+      });
+      res.json({ success: true, data: priced });
     } catch (error) {
       next(error);
     }

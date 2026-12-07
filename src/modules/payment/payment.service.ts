@@ -9,6 +9,7 @@ import { couponService } from '../coupon/coupon.service';
 import { affiliateService } from '../affiliate/affiliate.service';
 import { env } from '@/shared/config/env';
 import { FLASH_PLUS_PRICE_ILS } from '@/shared/config/flashPlans';
+import { PRICE_TEST_ENABLED, armPrice, isPriceArm, capFixedDiscount } from '@/shared/config/priceTest';
 import { NotFoundError, ValidationError, AppError } from '@/shared/utils/errors';
 import logger from '@/shared/utils/logger';
 
@@ -77,6 +78,21 @@ interface SumitChargeResult {
 
 class PaymentService {
   /**
+   * Album price test: record the arm the buyer was shown, once. The first
+   * priced request wins, so a couple who later lands in another arm (new
+   * browser, cleared storage) is still charged what they were first quoted.
+   */
+  private async stampPriceArm(event: IEvent, priceArm?: string, product?: string): Promise<void> {
+    if (!PRICE_TEST_ENABLED || product === 'flash_plus' || event.priceArm || !isPriceArm(priceArm)) return;
+    await Event.updateOne(
+      { _id: event._id, $or: [{ priceArm: { $exists: false } }, { priceArm: null }] },
+      { $set: { priceArm } }
+    );
+    const fresh = await Event.findById(event._id).select('priceArm').lean();
+    event.priceArm = (fresh as any)?.priceArm ?? priceArm;
+  }
+
+  /**
    * What this event costs, decided from the event and the product — never from
    * the request body. Any `amount` a client sends is a suggestion at best: the
    * browser controls it, so trusting it means the buyer sets the price.
@@ -130,6 +146,8 @@ class PaymentService {
       );
       throw new ValidationError('לא נמצאה חבילה מתאימה לאירוע. פנו אלינו ונשלים את ההזמנה.');
     }
+    const testPrice = armPrice(event.priceArm, resolved.key);
+    if (testPrice !== undefined) return testPrice;
     return resolved.price;
   }
 
@@ -137,7 +155,8 @@ class PaymentService {
     userId: string,
     eventId: string,
     couponCode: string,
-    product?: string
+    product?: string,
+    priceArm?: string
   ): Promise<PayWithCouponResult> {
     const event = await Event.findById(eventId);
     if (!event) {
@@ -155,6 +174,7 @@ class PaymentService {
     // This route used to take the price from the request body, so
     // {couponCode: "GIFT-...", amount: 200} against a ₪200 guest gift card
     // zeroed out and marked the event paid — a free My Night event.
+    await this.stampPriceArm(event, priceArm, product);
     const originalAmount = await this.resolveAuthoritativeAmount(event, product);
 
     const couponResult = await couponService.validate(couponCode, event.packageKey || event.packageName);
@@ -170,9 +190,12 @@ class PaymentService {
     }
 
     const discountPercent = couponResult.discountPercent ?? 0;
-    const fixedDiscount = couponResult.discountAmount && couponResult.discountAmount > 0
+    const rawFixed = couponResult.discountAmount && couponResult.discountAmount > 0
       ? couponResult.discountAmount
       : 0;
+    const fixedDiscount = rawFixed > 0 && product !== 'flash_plus'
+      ? capFixedDiscount(rawFixed, originalAmount, event.priceArm)
+      : rawFixed;
     const discountAmount = fixedDiscount > 0
       ? Math.min(fixedDiscount, originalAmount)
       : (originalAmount * discountPercent) / 100;
@@ -194,6 +217,7 @@ class PaymentService {
         metadata: {
           couponCode,
           discountPercent,
+          priceArm: event.priceArm,
         },
       });
 
@@ -229,7 +253,8 @@ class PaymentService {
     eventId: string,
     amount: number,
     couponCode?: string,
-    product?: string
+    product?: string,
+    priceArm?: string
   ): Promise<SumitChargeResult> {
     const event = await Event.findById(eventId);
     if (!event) {
@@ -243,6 +268,7 @@ class PaymentService {
     // `amount` arrives in the request body and was once charged verbatim, so
     // /register?price=1 — the price is a URL parameter the browser controls —
     // bought a ₪675 package for one shekel. The server decides the price.
+    await this.stampPriceArm(event, priceArm, product);
     const authoritativeAmount = await this.resolveAuthoritativeAmount(event, product);
     if (amount !== authoritativeAmount) {
       logger.warn(`Payment amount ${amount} did not match the server price ${authoritativeAmount} for event ${event.eventCode} — charging the server price`);
@@ -262,9 +288,12 @@ class PaymentService {
       if (couponResult.valid) {
         discountPercent = couponResult.discountPercent ?? 0;
         // Fixed-amount (ILS) coupons discount a flat amount; otherwise percent.
-        const fixedDiscount = couponResult.discountAmount && couponResult.discountAmount > 0
+        const rawFixed = couponResult.discountAmount && couponResult.discountAmount > 0
           ? couponResult.discountAmount
           : 0;
+        const fixedDiscount = rawFixed > 0 && product !== 'flash_plus'
+          ? capFixedDiscount(rawFixed, amount, event.priceArm)
+          : rawFixed;
         discountAmount = fixedDiscount > 0
           ? Math.min(fixedDiscount, amount)
           : (amount * discountPercent) / 100;
@@ -297,6 +326,7 @@ class PaymentService {
         couponCode,
         discountPercent,
         product,
+        priceArm: event.priceArm,
       },
     });
 

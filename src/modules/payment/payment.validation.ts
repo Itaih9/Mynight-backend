@@ -6,6 +6,8 @@ export const createPaymentIntentSchema = z.object({
   amount: z.number().positive().optional(),
   couponCode: z.string().optional(),
   product: z.string().optional(),
+  // Album price test arm the buyer was shown (see shared/config/priceTest.ts).
+  priceArm: z.enum(['a', 'b', 'c']).optional(),
 });
 
 export const payWithCouponSchema = z.object({
@@ -14,6 +16,7 @@ export const payWithCouponSchema = z.object({
   // Accepted for backwards compatibility with clients that still send it, but
   // ignored — the server prices the event from its package.
   amount: z.number().positive().optional(),
+  priceArm: z.enum(['a', 'b', 'c']).optional(),
 });
 
 export const chargeSumitSchema = z.object({

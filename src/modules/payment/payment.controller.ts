@@ -7,11 +7,13 @@ export class PaymentController {
     try {
       // `amount` may still arrive in the body from older clients; it is
       // deliberately not forwarded — the service prices the event itself.
-      const { eventId, couponCode } = req.body;
+      const { eventId, couponCode, priceArm } = req.body;
       const result = await paymentService.payWithCoupon(
         req.userId!,
         eventId,
-        couponCode
+        couponCode,
+        undefined,
+        priceArm
       );
       res.json({
         success: true,
@@ -24,13 +26,14 @@ export class PaymentController {
 
   async createPayment(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const { eventId, amount, couponCode, product } = req.body;
+      const { eventId, amount, couponCode, product, priceArm } = req.body;
       const result = await paymentService.createSumitPayment(
         req.userId!,
         eventId,
         amount,
         couponCode,
-        product
+        product,
+        priceArm
       );
       res.status(201).json({
         success: true,
